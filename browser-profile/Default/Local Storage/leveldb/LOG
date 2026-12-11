@@ -1,0 +1,16 @@
+2026/12/11-15:38:46.030 24f73 Reusing MANIFEST /cimp/daraz-test-scrapper/browser-profile/Default/Local Storage/leveldb/MANIFEST-000001
+2026/12/11-15:38:46.038 24f73 Recovering log #13
+2026/12/11-15:38:46.039 24f73 Level-0 table #16: started
+2026/12/11-15:38:46.057 24f73 Level-0 table #16: 41610 bytes OK
+2026/12/11-15:38:46.071 24f73 Delete type=0 #13
+2026/12/11-15:38:46.071 24f77 Compacting 4@0 + 0@1 files
+2026/12/11-15:38:46.095 24f77 Generated table #18@0: 22 keys, 38179 bytes
+2026/12/11-15:38:46.095 24f77 Compacted 4@0 + 0@1 files => 38179 bytes
+2026/12/11-15:38:46.109 24f77 compacted to: files[ 0 1 1 0 0 0 0 ]
+2026/12/11-15:38:46.117 24f77 Delete type=2 #7
+2026/12/11-15:38:46.117 24f77 Delete type=2 #10
+2026/12/11-15:38:46.117 24f77 Delete type=2 #16
+2026/12/11-15:38:46.117 24f77 Delete type=2 #14
+2026/12/11-15:43:47.373 24f77 Level-0 table #20: started
+2026/12/11-15:43:47.392 24f77 Level-0 table #20: 49277 bytes OK
+2026/12/11-15:43:47.400 24f77 Delete type=0 #17

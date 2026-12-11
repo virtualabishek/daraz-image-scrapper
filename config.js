@@ -1,0 +1,34 @@
+export default {
+  BASE_URL: 'https://www.daraz.com.np/catalog/?q=books',
+  START_PAGE: 1,
+  END_PAGE: 100,
+
+  OUTPUT_DIR: './output/images',
+  STATE_FILE: './output/downloaded.json',
+  MANIFEST_FILE: './output/manifest.csv',
+  ERROR_LOG_FILE: './output/errors.log',
+  BROWSER_PROFILE_DIR: './browser-profile',
+
+  DOWNLOAD_CONCURRENCY: 5,
+  TEST_LIMIT: 5,
+  MAX_IMAGES: 1000,
+
+  MIN_PAGE_DELAY_MS: 3000,
+  MAX_PAGE_DELAY_MS: 6000,
+
+  SCROLL_STEP_PX: 500,
+  SCROLL_DELAY_MS: 300,
+  IMAGE_WAIT_TIMEOUT_MS: 10000,
+  PAGE_LOAD_TIMEOUT_MS: 60000,
+  PAGE_GOTO_RETRIES: 3,
+  MAX_CONSECUTIVE_PAGE_ERRORS: 5,
+
+  DOWNLOAD_TIMEOUT_MS: 20000,
+  DOWNLOAD_RETRIES: 2,
+  RETRY_BASE_DELAY_MS: 1000,
+
+  MIN_IMAGE_BYTES: 1024,
+  MAX_FILENAME_LENGTH: 120,
+
+  HEADLESS: false,
+};
