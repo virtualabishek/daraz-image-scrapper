@@ -6,6 +6,7 @@
   "main": "scraper.js",
   "scripts": {
     "start": "node scraper.js",
+    "download-all": "node scraper.js --end-page=102 --no-limit",
     "test-run": "node scraper.js --test"
   },
   "dependencies": {

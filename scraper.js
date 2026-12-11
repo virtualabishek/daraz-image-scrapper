@@ -14,6 +14,7 @@ import {
   normalizeUrl,
   randomDelay,
   reserveUniqueFilename,
+  resolveHighResUrl,
   runWithConcurrency,
   sanitizeFilename,
   saveDownloadedState,
@@ -114,7 +115,7 @@ async function scrollAndLoadImages(page) {
   let previousY = -1;
   let stuckIterations = 0;
 
-  while (stuckIterations < 3) {
+  while (stuckIterations < 2) {
     await page.evaluate((step) => {
       const maxScroll = Math.max(
         document.body?.scrollHeight || 0,
@@ -144,21 +145,23 @@ async function scrollAndLoadImages(page) {
     previousY = metrics.currentY;
   }
 
-  // Explicitly scroll any remaining placeholder/unloaded product images into view
-  const totalProductImgs = await page.locator('img[type="product"]').count();
-  for (let i = 0; i < totalProductImgs; i += 1) {
-    const img = page.locator('img[type="product"]').nth(i);
-    const needsScroll = await img
-      .evaluate((el) => {
-        const src = (el.getAttribute('src') || '').trim();
-        return !src || src.startsWith('data:') || !el.complete || el.naturalWidth === 0;
-      })
-      .catch(() => false);
+  // Find only placeholder/unloaded product images in a single DOM pass and scroll them into view
+  const unloadedIndices = await page.evaluate(() => {
+    const imgs = Array.from(document.querySelectorAll('img[type="product"]'));
+    const indices = [];
+    imgs.forEach((el, idx) => {
+      const src = (el.getAttribute('src') || '').trim();
+      if (!src || src.startsWith('data:') || !el.complete || el.naturalWidth === 0) {
+        indices.push(idx);
+      }
+    });
+    return indices;
+  });
 
-    if (needsScroll) {
-      await img.scrollIntoViewIfNeeded().catch(() => {});
-      await sleep(120);
-    }
+  for (const idx of unloadedIndices) {
+    const img = page.locator('img[type="product"]').nth(idx);
+    await img.scrollIntoViewIfNeeded().catch(() => {});
+    await sleep(100);
   }
 
   // Wait for product images to finish loading real https:// sources
@@ -185,7 +188,7 @@ async function extractCatalogData(page) {
   return page.evaluate(() => {
     const imgs = Array.from(document.querySelectorAll('img[type="product"]'));
     const rawItems = imgs.map((img) => {
-      const alt = (img.getAttribute('alt') || '').trim();
+      const alt = (img.getAttribute('alt') || '').replace(/\s+/g, ' ').trim();
       const rawSrc = (
         img.getAttribute('src') ||
         img.currentSrc ||
@@ -210,7 +213,7 @@ async function extractCatalogData(page) {
 
     const nextDisabled = Boolean(
       document.querySelector(
-        '.ant-pagination-next.ant-pagination-disabled, li[title="Next Page"][aria-disabled="true"], button[aria-label="Next Page"][disabled]'
+        '.ant-pagination-next.ant-pagination-disabled, li[title="Next Page"][aria-disabled="true"], .ant-pagination-next button[disabled], button[aria-label="Next Page"][disabled]'
       )
     );
 
@@ -232,15 +235,22 @@ function isNavigationContextError(err) {
 }
 
 /**
+ * Check whether an error indicates the Playwright page/context/browser closed.
+ */
+function isTargetClosedError(err) {
+  const msg = err?.message || '';
+  return /Target page, context or browser has been closed|Target closed|Browser has been closed/i.test(msg);
+}
+
+/**
  * Scrape and scan a catalog page, pausing cleanly for manual resolution if captcha/verification occurs.
  */
 async function scanPageWithCaptchaGuard(page, pageNum) {
   let emptyRescanAttempts = 0;
   let navRetries = 0;
 
-  // Let immediate post-domcontentloaded redirects or verification redirects settle
-  await page.waitForLoadState('load', { timeout: 15000 }).catch(() => {});
-  await sleep(800);
+  // Brief settle delay before waiting for product cards/captcha
+  await sleep(300);
 
   while (true) {
     try {
@@ -382,6 +392,7 @@ async function downloadWithFallback({ item, userAgent }) {
  */
 function parseIntegerFlag(argv, flagName, { min = 0 } = {}) {
   const prefix = `--${flagName}=`;
+  let result = undefined;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
@@ -398,11 +409,11 @@ function parseIntegerFlag(argv, flagName, { min = 0 } = {}) {
       if (!Number.isFinite(parsed) || parsed < min) {
         throw new Error(`Invalid --${flagName} value "${rawValue}". Expected an integer >= ${min}.`);
       }
-      return parsed;
+      result = parsed;
     }
   }
 
-  return undefined;
+  return result;
 }
 
 /**
@@ -429,8 +440,8 @@ async function navigateWithRetry(page, pageUrl, pageNum) {
         `[WARN] [PAGE ${pageNum}] Navigation attempt ${attempt}/${maxAttempts} failed: ${err.message}`
       );
 
-      if (isLast) {
-        return { ok: false, reason: err.message };
+      if (isLast || isTargetClosedError(err)) {
+        return { ok: false, reason: err.message, targetClosed: isTargetClosedError(err) };
       }
 
       // Reset stuck pending navigation before retrying
@@ -452,6 +463,7 @@ async function main() {
   const isTestMode = argv.includes('--test');
   const cliLimit = argv.includes('--no-limit') ? 0 : parseIntegerFlag(argv, 'limit', { min: 0 });
   const cliStartPage = parseIntegerFlag(argv, 'start-page', { min: 1 });
+  const cliEndPage = parseIntegerFlag(argv, 'end-page', { min: 1 });
 
   const maxImages = isTestMode
     ? null
@@ -471,7 +483,14 @@ async function main() {
 
   const usedFilenames = loadUsedFilenames(outputDir);
   const state = await loadDownloadedState(stateFile);
-  const inSessionSeenUrls = new Set(Object.keys(state.downloaded));
+  const inSessionSeenKeys = new Set();
+  for (const [src, entry] of Object.entries(state.downloaded)) {
+    inSessionSeenKeys.add(src);
+    inSessionSeenKeys.add(resolveHighResUrl(src));
+    if (entry?.highResUrl) {
+      inSessionSeenKeys.add(resolveHighResUrl(entry.highResUrl));
+    }
+  }
   const writeMutex = createMutex();
 
   const canResumePage =
@@ -487,7 +506,7 @@ async function main() {
       : canResumePage
         ? Math.max(config.START_PAGE, state.lastCompletedPage + 1)
         : config.START_PAGE;
-  const endPage = isTestMode ? 1 : config.END_PAGE;
+  const endPage = isTestMode ? 1 : cliEndPage !== undefined ? cliEndPage : config.END_PAGE;
 
   const getRemainingQuota = () => {
     if (isTestMode || !maxImages) return Infinity;
@@ -517,6 +536,7 @@ async function main() {
 
   let context = null;
   let isShuttingDown = false;
+  let browserClosed = false;
 
   const handleShutdown = async (signal) => {
     if (isShuttingDown) return;
@@ -524,7 +544,7 @@ async function main() {
     console.log(`\n[INFO] Received ${signal}. Closing browser cleanly...`);
     try {
       await writeMutex(() => saveDownloadedState(stateFile, state));
-      if (context) await context.close();
+      if (context && !browserClosed) await context.close();
     } catch {
       // Ignore shutdown cleanup errors
     }
@@ -538,53 +558,88 @@ async function main() {
   let totalSkipped = 0;
   let totalFailed = 0;
   let consecutivePageErrors = 0;
+  let unsavedStateCount = 0;
 
   try {
     context = await chromium.launchPersistentContext(profileDir, {
       headless: config.HEADLESS,
       viewport: { width: 1366, height: 900 },
     });
+    context.on('close', () => {
+      browserClosed = true;
+    });
 
-    const page = context.pages()[0] || (await context.newPage());
+    let page = context.pages()[0] || (await context.newPage());
     const userAgent = await page.evaluate(() => navigator.userAgent);
 
     for (let pageNum = startPage; pageNum <= endPage; pageNum += 1) {
-      if (isShuttingDown) break;
+      if (isShuttingDown || browserClosed) break;
+
+      if (page.isClosed()) {
+        try {
+          page = await context.newPage();
+        } catch {
+          console.warn('\n[WARN] Browser window was closed. Progress saved cleanly.');
+          break;
+        }
+      }
 
       const pageUrl = buildCatalogPageUrl(config.BASE_URL, pageNum);
       console.log(`[PAGE ${pageNum}] Navigating to ${pageUrl}`);
 
       const navResult = await navigateWithRetry(page, pageUrl, pageNum);
       if (!navResult.ok) {
-        consecutivePageErrors += 1;
-        await writeMutex(() =>
-          logError(errorLogFile, {
-            page: pageNum,
-            altTitle: '[PAGE NAVIGATION]',
-            urls: [pageUrl],
-            reason: navResult.reason,
-          })
-        );
-
-        if (consecutivePageErrors >= (config.MAX_CONSECUTIVE_PAGE_ERRORS ?? 5)) {
-          console.error(
-            `[ERROR] ${consecutivePageErrors} consecutive pages failed to load. Stopping cleanly so you can resume later.`
+        if (navResult.targetClosed) {
+          if (browserClosed) {
+            console.warn('\n[WARN] Browser window was closed. Progress saved cleanly.');
+            break;
+          }
+          try {
+            page = await context.newPage();
+            const retryNav = await navigateWithRetry(page, pageUrl, pageNum);
+            if (!retryNav.ok) {
+              console.warn('\n[WARN] Browser tab/context unavailable. Stopping cleanly so you can resume.');
+              break;
+            }
+          } catch {
+            console.warn('\n[WARN] Browser window was closed. Progress saved cleanly.');
+            break;
+          }
+        } else {
+          consecutivePageErrors += 1;
+          await writeMutex(() =>
+            logError(errorLogFile, {
+              page: pageNum,
+              altTitle: '[PAGE NAVIGATION]',
+              urls: [pageUrl],
+              reason: navResult.reason,
+            })
           );
-          break;
-        }
 
-        console.warn(`[WARN] [PAGE ${pageNum}] Skipping page after failed retries and continuing to next page.`);
-        if (pageNum < endPage) {
-          await randomDelay(config.MIN_PAGE_DELAY_MS, config.MAX_PAGE_DELAY_MS);
+          if (consecutivePageErrors >= (config.MAX_CONSECUTIVE_PAGE_ERRORS ?? 5)) {
+            console.error(
+              `[ERROR] ${consecutivePageErrors} consecutive pages failed to load. Stopping cleanly so you can resume later.`
+            );
+            break;
+          }
+
+          console.warn(`[WARN] [PAGE ${pageNum}] Skipping page after failed retries and continuing to next page.`);
+          if (pageNum < endPage) {
+            await randomDelay(config.MIN_PAGE_DELAY_MS, config.MAX_PAGE_DELAY_MS);
+          }
+          continue;
         }
-        continue;
       }
 
       let catalogData;
       try {
         catalogData = await scanPageWithCaptchaGuard(page, pageNum);
       } catch (scanErr) {
-        if (isShuttingDown) break;
+        if (isShuttingDown || browserClosed) break;
+        if (isTargetClosedError(scanErr)) {
+          console.warn('\n[WARN] Browser window closed during scan. Saving progress so you can resume.');
+          break;
+        }
         consecutivePageErrors += 1;
         console.warn(`[WARN] [PAGE ${pageNum}] Page scan failed: ${scanErr.message}`);
         await writeMutex(() =>
@@ -637,11 +692,13 @@ async function main() {
       const toDownload = [];
 
       for (const item of scopedItems) {
-        if (inSessionSeenUrls.has(item.originalSrc)) {
+        const canonicalUrl = resolveHighResUrl(item.originalSrc);
+        if (inSessionSeenKeys.has(item.originalSrc) || inSessionSeenKeys.has(canonicalUrl)) {
           totalSkipped += 1;
           continue;
         }
-        inSessionSeenUrls.add(item.originalSrc);
+        inSessionSeenKeys.add(item.originalSrc);
+        inSessionSeenKeys.add(canonicalUrl);
         toDownload.push(item);
       }
 
@@ -703,7 +760,11 @@ async function main() {
               downloadedAt: new Date().toISOString(),
             };
 
-            await saveDownloadedState(stateFile, state);
+            unsavedStateCount += 1;
+            if (unsavedStateCount >= 10) {
+              await saveDownloadedState(stateFile, state);
+              unsavedStateCount = 0;
+            }
             await appendManifestRow(manifestFile, {
               page: item.page,
               alt_title: item.alt,
@@ -738,6 +799,7 @@ async function main() {
         state.lastCompletedPage = Math.max(state.lastCompletedPage || 0, pageNum);
         state.lastBaseUrl = config.BASE_URL;
         await writeMutex(() => saveDownloadedState(stateFile, state));
+        unsavedStateCount = 0;
       }
 
       if (catalogData.nextDisabled) {
@@ -745,13 +807,16 @@ async function main() {
         break;
       }
 
-      if (pageNum < endPage) {
+      if (pageNum < endPage && !browserClosed && !isShuttingDown) {
         const waited = await randomDelay(config.MIN_PAGE_DELAY_MS, config.MAX_PAGE_DELAY_MS);
         console.log(`[INFO] Waiting ${(waited / 1000).toFixed(1)}s before next page...`);
       }
     }
   } finally {
-    if (context && !isShuttingDown) {
+    if (!isShuttingDown) {
+      await writeMutex(() => saveDownloadedState(stateFile, state)).catch(() => {});
+    }
+    if (context && !isShuttingDown && !browserClosed) {
       await context.close().catch(() => {});
     }
   }

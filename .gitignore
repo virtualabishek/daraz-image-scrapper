@@ -1,0 +1,18 @@
+# Dependencies
+node_modules/
+
+# Playwright persistent browser profile & session data
+browser-profile/
+
+# Scraped images, resume state, manifest, and logs
+output/
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Environment & OS files
+.env
+.env.*
+.DS_Store
+Thumbs.db

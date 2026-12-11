@@ -4,7 +4,7 @@ A resumable Node.js (ESM) + Playwright (Chromium) scraper that collects book pro
 
 ## Project Structure
 
-- `package.json` — Scripts (`start`, `test-run`) and Playwright dependency
+- `package.json` — Scripts (`start`, `download-all`, `test-run`) and Playwright dependency
 - `config.js` — Centralized configuration (URL, page range, output directory, concurrency, delays, `HEADLESS`)
 - `utils.js` — Filename sanitization, LazCDN high-res URL resolution, image validation, CSV/JSON state helpers, and delay helpers
 - `scraper.js` — Playwright scraping, smooth lazy-load scrolling, pagination, captcha pause handler, and concurrent downloads
@@ -19,12 +19,12 @@ npx playwright install chromium
 ## Configuration
 
 Edit `config.js` to adjust:
-- `BASE_URL`: Catalog search URL (default: `https://www.daraz.com.np/catalog/?q=books`)
-- `START_PAGE` / `END_PAGE`: Page range to scrape
+- `BASE_URL`: Catalog or store URL (default: `https://www.daraz.com.np/new-book-house/?from=wangpu&langFlag=en&page=1&pageTypeId=2&q=All-Products&sort=priceasc`)
+- `START_PAGE` / `END_PAGE`: Page range to scrape (default: `1..200`, stops early when pagination ends)
 - `OUTPUT_DIR`: Destination directory for downloaded images (default: `./output/images`)
-- `DOWNLOAD_CONCURRENCY`: Parallel image downloads (default: `5`)
+- `DOWNLOAD_CONCURRENCY`: Parallel image downloads (default: `8`)
 - `TEST_LIMIT`: Number of books downloaded in `--test` mode (default: `5`)
-- `MAX_IMAGES`: Maximum total images to collect in full mode (default: `1000`; set to `null` or `0` for unlimited)
+- `MAX_IMAGES`: Maximum total images to collect in full mode (default: `null` for all images; set to a number like `1000` to cap)
 - `HEADLESS`: Set `false` to display Chromium for manual captcha solving
 
 ## Running
@@ -35,17 +35,23 @@ Test run (Page 1 only, first 5 valid books):
 npm run test-run
 ```
 
-Full run (collects up to `MAX_IMAGES` = `1000` across `START_PAGE`..`END_PAGE`, resuming automatically from `./output/downloaded.json`):
+Download all 102 pages of the configured store URL (`new-book-house`):
+
+```bash
+npm run download-all
+```
+
+Or run the full configured range (`START_PAGE`..`END_PAGE`, resuming automatically from `./output/downloaded.json`):
 
 ```bash
 npm start
 ```
 
-Override the image cap or starting page from the command line without editing `config.js`:
+Override the image cap or page range from the command line without editing `config.js`:
 
 ```bash
 node scraper.js --limit=1000
-node scraper.js --start-page=4
+node scraper.js --start-page=4 --end-page=102
 node scraper.js --no-limit
 ```
 
