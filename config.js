@@ -1,5 +1,5 @@
 export default {
-  BASE_URL: 'https://www.daraz.com.np/new-book-house/?from=wangpu&langFlag=en&page=1&pageTypeId=2&q=All-Products&sort=priceasc',
+  BASE_URL: 'https://www.daraz.com.np/catalog/?q=electronics',
   START_PAGE: 1,
   END_PAGE: 200,
 

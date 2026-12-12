@@ -110,11 +110,11 @@ export function sanitizeFilename(altTitle, maxLength = 120) {
   }
 
   if (!name) {
-    name = 'untitled_book';
+    name = 'untitled_product';
   }
 
   if (WINDOWS_RESERVED_NAMES.test(name)) {
-    name = `${name}_book`;
+    name = `${name}_item`;
   }
 
   return name;
@@ -202,7 +202,7 @@ export function reserveUniqueFilename({
 
   const hash = shortUrlHash(sourceUrl, 6);
   const maxBaseLen = Math.max(1, maxLength - hash.length - 1);
-  const trimmedBase = baseName.slice(0, maxBaseLen).replace(/[.\s]+$/g, '') || 'book';
+  const trimmedBase = baseName.slice(0, maxBaseLen).replace(/[.\s]+$/g, '') || 'product';
 
   const hashed = `${trimmedBase}_${hash}${ext}`;
   if (!isTaken(hashed)) {
@@ -214,7 +214,7 @@ export function reserveUniqueFilename({
   while (true) {
     const suffix = `_${hash}_${counter}`;
     const stemLimit = Math.max(1, maxLength - suffix.length);
-    const stem = baseName.slice(0, stemLimit).replace(/[.\s]+$/g, '') || 'book';
+    const stem = baseName.slice(0, stemLimit).replace(/[.\s]+$/g, '') || 'product';
     const candidate = `${stem}${suffix}${ext}`;
     if (!isTaken(candidate)) {
       usedFilenames.add(candidate.toLowerCase());

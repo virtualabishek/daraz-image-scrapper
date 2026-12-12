@@ -417,6 +417,26 @@ function parseIntegerFlag(argv, flagName, { min = 0 } = {}) {
 }
 
 /**
+ * Parse a CLI string flag supporting `--flag=VALUE` and `--flag VALUE`.
+ * Returns undefined when omitted.
+ */
+function parseStringFlag(argv, flagName) {
+  const prefix = `--${flagName}=`;
+  let result = undefined;
+
+  for (let i = 0; i < argv.length; i += 1) {
+    const arg = argv[i];
+    if (arg.startsWith(prefix)) {
+      result = arg.slice(prefix.length).trim();
+    } else if (arg === `--${flagName}` && i + 1 < argv.length) {
+      result = argv[i + 1].trim();
+    }
+  }
+
+  return result;
+}
+
+/**
  * Navigate to a catalog page with retries, backoff, and a commit-wait fallback on final attempt.
  */
 async function navigateWithRetry(page, pageUrl, pageNum) {
@@ -461,9 +481,17 @@ async function navigateWithRetry(page, pageUrl, pageNum) {
 async function main() {
   const argv = process.argv.slice(2);
   const isTestMode = argv.includes('--test');
+  const cliUrl = parseStringFlag(argv, 'url');
   const cliLimit = argv.includes('--no-limit') ? 0 : parseIntegerFlag(argv, 'limit', { min: 0 });
   const cliStartPage = parseIntegerFlag(argv, 'start-page', { min: 1 });
   const cliEndPage = parseIntegerFlag(argv, 'end-page', { min: 1 });
+
+  const baseUrl = cliUrl || config.BASE_URL;
+  try {
+    new URL(baseUrl);
+  } catch {
+    throw new Error(`Invalid target URL "${baseUrl}". Please provide a valid http(s) URL.`);
+  }
 
   const maxImages = isTestMode
     ? null
@@ -497,7 +525,7 @@ async function main() {
     !isTestMode &&
     cliStartPage === undefined &&
     state.lastCompletedPage > 0 &&
-    state.lastBaseUrl === config.BASE_URL;
+    state.lastBaseUrl === baseUrl;
 
   const startPage = isTestMode
     ? 1
@@ -514,9 +542,10 @@ async function main() {
   };
 
   console.log('==============================================');
-  console.log(' Daraz Nepal Book Image Collector');
+  console.log(' Daraz Nepal Product Image Collector');
   console.log('==============================================');
-  console.log(`Mode             : ${isTestMode ? `TEST (--test: Page 1, first ${config.TEST_LIMIT} valid books)` : `FULL (Pages ${startPage}..${endPage})`}`);
+  console.log(`Target URL       : ${baseUrl}`);
+  console.log(`Mode             : ${isTestMode ? `TEST (--test: Page 1, first ${config.TEST_LIMIT} valid products)` : `FULL (Pages ${startPage}..${endPage})`}`);
   console.log(`Target limit     : ${isTestMode ? `${config.TEST_LIMIT} (test mode)` : maxImages ? `${maxImages} total images` : 'Unlimited'}`);
   console.log(`Output directory : ${outputDir}`);
   console.log(`Resume state     : ${Object.keys(state.downloaded).length} already downloaded${canResumePage ? ` (resuming at page ${startPage})` : ''}`);
@@ -584,7 +613,7 @@ async function main() {
         }
       }
 
-      const pageUrl = buildCatalogPageUrl(config.BASE_URL, pageNum);
+      const pageUrl = buildCatalogPageUrl(baseUrl, pageNum);
       console.log(`[PAGE ${pageNum}] Navigating to ${pageUrl}`);
 
       const navResult = await navigateWithRetry(page, pageUrl, pageNum);
@@ -786,7 +815,7 @@ async function main() {
       }
 
       if (isTestMode) {
-        console.log(`\n[INFO] Test mode complete (Page 1 limited to first ${config.TEST_LIMIT} valid books).`);
+        console.log(`\n[INFO] Test mode complete (Page 1 limited to first ${config.TEST_LIMIT} valid products).`);
         break;
       }
 
@@ -797,7 +826,7 @@ async function main() {
 
       if (!isShuttingDown) {
         state.lastCompletedPage = Math.max(state.lastCompletedPage || 0, pageNum);
-        state.lastBaseUrl = config.BASE_URL;
+        state.lastBaseUrl = baseUrl;
         await writeMutex(() => saveDownloadedState(stateFile, state));
         unsavedStateCount = 0;
       }

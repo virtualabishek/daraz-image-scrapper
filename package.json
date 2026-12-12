@@ -1,12 +1,12 @@
 {
-  "name": "daraz-nepal-book-image-collector",
+  "name": "daraz-nepal-product-image-collector",
   "version": "1.0.0",
-  "description": "Resumable Daraz Nepal book product image collector using Playwright and LazCDN high-res URL resolution.",
+  "description": "Resumable Daraz Nepal product image collector using Playwright and LazCDN high-res URL resolution.",
   "type": "module",
   "main": "scraper.js",
   "scripts": {
     "start": "node scraper.js",
-    "download-all": "node scraper.js --end-page=102 --no-limit",
+    "download-all": "node scraper.js --no-limit",
     "test-run": "node scraper.js --test"
   },
   "dependencies": {
